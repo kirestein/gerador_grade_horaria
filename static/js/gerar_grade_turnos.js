@@ -302,21 +302,101 @@ class GerarGradeTurnosManager {
         
         titulo.innerHTML = `<i class="fas fa-exclamation-triangle text-danger me-2"></i>Erro na Geração da Grade`;
         
+        // Processar erro detalhado se estiver no formato específico
+        let htmlErroDetalhado = '';
+        
+        if (erro.includes('DISCIPLINAS COM CONFLITOS:')) {
+            const partes = erro.split('\n');
+            let disciplinasProblema = [];
+            let sugestoes = [];
+            let estatisticas = '';
+            
+            let secaoAtual = '';
+            
+            partes.forEach(linha => {
+                linha = linha.trim();
+                if (linha.includes('DISCIPLINAS COM CONFLITOS:')) {
+                    secaoAtual = 'disciplinas';
+                } else if (linha.includes('SUGESTÕES PARA RESOLVER:')) {
+                    secaoAtual = 'sugestoes';
+                } else if (linha.includes('ESTATÍSTICAS:')) {
+                    secaoAtual = 'estatisticas';
+                } else if (linha.startsWith('🔴')) {
+                    disciplinasProblema.push(linha.replace('🔴 ', ''));
+                } else if (linha.startsWith('➤')) {
+                    sugestoes.push(linha.replace('➤ ', ''));
+                } else if (linha.startsWith('•') && secaoAtual === 'estatisticas') {
+                    estatisticas += `<li>${linha.replace('• ', '')}</li>`;
+                }
+            });
+            
+            htmlErroDetalhado = `
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6><i class="fas fa-exclamation-circle text-danger me-2"></i>Disciplinas com Problemas:</h6>
+                        <div class="list-group mb-3">
+                            ${disciplinasProblema.map(disc => 
+                                `<div class="list-group-item list-group-item-danger">
+                                    <i class="fas fa-times-circle me-2"></i>${disc}
+                                </div>`
+                            ).join('')}
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <h6><i class="fas fa-lightbulb text-warning me-2"></i>Sugestões de Solução:</h6>
+                        <div class="list-group mb-3">
+                            ${sugestoes.map(sug => 
+                                `<div class="list-group-item list-group-item-warning">
+                                    <i class="fas fa-arrow-right me-2"></i>${sug}
+                                </div>`
+                            ).join('')}
+                        </div>
+                    </div>
+                </div>
+                
+                ${estatisticas ? `
+                    <div class="alert alert-info">
+                        <h6><i class="fas fa-chart-bar me-2"></i>Estatísticas do Problema:</h6>
+                        <ul class="mb-0">${estatisticas}</ul>
+                    </div>
+                ` : ''}
+            `;
+        }
+        
         conteudo.innerHTML = `
             <div class="alert alert-danger">
                 <h5><i class="fas fa-times-circle me-2"></i>Falha na Geração</h5>
                 <p>Não foi possível gerar a grade do turno ${Utils.formatTurno(turno)}.</p>
-                <p><strong>Erro:</strong> ${erro}</p>
+                ${htmlErroDetalhado ? '' : `<p><strong>Erro:</strong> ${erro}</p>`}
             </div>
             
-            <div class="alert alert-info">
-                <h6><i class="fas fa-lightbulb me-2"></i>Possíveis Soluções:</h6>
-                <ul class="mb-0">
-                    <li>Verifique se há associações suficientes para o turno</li>
-                    <li>Reduza as restrições de horários dos professores</li>
-                    <li>Ajuste a quantidade de aulas semanais</li>
-                    <li>Verifique se há conflitos nas configurações</li>
-                </ul>
+            ${htmlErroDetalhado || `
+                <div class="alert alert-info">
+                    <h6><i class="fas fa-lightbulb me-2"></i>Possíveis Soluções:</h6>
+                    <ul class="mb-0">
+                        <li>Verifique se há associações suficientes para o turno</li>
+                        <li>Reduza as restrições de horários dos professores</li>
+                        <li>Ajuste a quantidade de aulas semanais</li>
+                        <li>Verifique se há conflitos nas configurações</li>
+                    </ul>
+                </div>
+            `}
+            
+            ${htmlErroDetalhado}
+            
+            <div class="alert alert-primary">
+                <h6><i class="fas fa-tools me-2"></i>Próximos Passos:</h6>
+                <div class="d-grid gap-2 d-md-flex">
+                    <button class="btn btn-outline-primary btn-sm" onclick="window.location.href='/restricoes'">
+                        <i class="fas fa-ban me-1"></i>Ajustar Restrições
+                    </button>
+                    <button class="btn btn-outline-primary btn-sm" onclick="window.location.href='/cadastro'">
+                        <i class="fas fa-edit me-1"></i>Editar Associações
+                    </button>
+                    <button class="btn btn-outline-success btn-sm" onclick="gerarGradeTurnosManager.gerarGrade('${turno}')">
+                        <i class="fas fa-redo me-1"></i>Tentar Novamente
+                    </button>
+                </div>
             </div>
         `;
         

@@ -536,21 +536,94 @@ def gerar_grade_horarios(turno):
     # Ordenar aulas por prioridade (aulas mais longas primeiro)
     aulas_pendentes.sort(key=lambda x: x['prioridade'], reverse=True)
     
+    # Lista para capturar erros detalhados
+    erros_detalhados = []
+    
     # Tentar resolver com backtracking
-    resultado = resolver_grade_com_backtracking(grade, aulas_pendentes, turno)
+    resultado = resolver_grade_com_backtracking(grade, aulas_pendentes, turno, 0, erros_detalhados)
     
     if not resultado:
         # Se não conseguir resolver completamente, tentar com relaxamento de restrições
         print("Primeira tentativa falhou, tentando com relaxamento de restrições...")
         resultado = resolver_grade_com_relaxamento(grade, aulas_pendentes, turno)
-    
-    if not resultado:
-        raise Exception(f"Não foi possível gerar uma grade completa para o turno {turno}. Verifique as restrições e associações.")
+        
+        if not resultado:
+            # Gerar erro detalhado com sugestões
+            erro_detalhado = gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes)
+            raise Exception(erro_detalhado)
     
     return grade
 
-def resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice=0):
+def gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes):
+    """Gera mensagem de erro detalhada com sugestões"""
+    
+    if not erros_detalhados:
+        return f"Não foi possível gerar uma grade completa para o turno {turno}. Verifique as restrições e associações."
+    
+    # Agrupar erros por disciplina
+    erros_por_disciplina = {}
+    for erro in erros_detalhados[:5]:  # Mostrar apenas os primeiros 5 erros
+        disciplina = erro['disciplina']
+        if disciplina not in erros_por_disciplina:
+            erros_por_disciplina[disciplina] = []
+        erros_por_disciplina[disciplina].append(erro)
+    
+    mensagem_erros = []
+    sugestoes = []
+    
+    for disciplina, erros_disciplina in erros_por_disciplina.items():
+        erro = erros_disciplina[0]  # Pegar primeiro erro da disciplina
+        
+        mensagem_erros.append(
+            f"🔴 {disciplina} (Prof. {erro['professor']}) - Turma {erro['turma']} - {erro['tipo_aula']}"
+        )
+        
+        # Analisar motivos e gerar sugestões específicas
+        motivos = erro['motivos_rejeicao']
+        
+        if any('restrições' in motivo for motivo in motivos):
+            sugestoes.append(f"➤ Reduza as restrições do Prof. {erro['professor']} no turno {turno}")
+        
+        if any('conflitos' in motivo for motivo in motivos):
+            sugestoes.append(f"➤ Prof. {erro['professor']} está sobrecarregado - distribua aulas para outros professores")
+        
+        if any('consecutivo' in motivo for motivo in motivos):
+            if erro['duracao'] > 1:
+                sugestoes.append(f"➤ {disciplina}: Considere usar aulas simples ao invés de {erro['tipo_aula']}")
+        
+        if any('muitas aulas diárias' in motivo for motivo in motivos):
+            sugestoes.append(f"➤ {disciplina}: Reduza a quantidade de aulas semanais ou distribua em mais dias")
+    
+    # Sugestões gerais
+    if len(aulas_pendentes) > 50:
+        sugestoes.append("➤ Grade muito complexa - considere reduzir o número de associações")
+    
+    sugestoes.append("➤ Verifique se há professores suficientes para todas as disciplinas")
+    sugestoes.append("➤ Considere ajustar os horários de intervalo se necessário")
+    
+    # Remover sugestões duplicadas
+    sugestoes = list(set(sugestoes))
+    
+    erro_final = f"""❌ PROBLEMAS ENCONTRADOS NA GERAÇÃO DA GRADE - TURNO {turno.upper()}
+
+🚫 DISCIPLINAS COM CONFLITOS:
+{chr(10).join(mensagem_erros)}
+
+💡 SUGESTÕES PARA RESOLVER:
+{chr(10).join(sugestoes[:6])}
+
+📊 ESTATÍSTICAS:
+• Total de aulas não alocadas: {len(erros_detalhados)}
+• Disciplinas afetadas: {len(erros_por_disciplina)}
+• Tentativas realizadas: {sum(erro['tentativas'] for erro in erros_detalhados)}"""
+
+    return erro_final
+
+def resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice=0, erros_detalhados=None):
     """Algoritmo de backtracking para resolver conflitos de horários"""
+    
+    if erros_detalhados is None:
+        erros_detalhados = []
     
     # Se chegamos ao final da lista, sucesso!
     if indice >= len(aulas_pendentes):
@@ -558,23 +631,110 @@ def resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice=0):
     
     aula = aulas_pendentes[indice]
     horarios_turno = TURNOS[turno]['horarios']
+    tentativas_feitas = 0
+    max_tentativas = 25  # 5 dias x 5 horários médios
     
     # Tentar todos os horários possíveis
     for dia in range(5):
         for horario in range(len(horarios_turno) - aula['duracao'] + 1):
+            tentativas_feitas += 1
+            
             if pode_alocar_aula(grade, aula, dia, horario, turno):
                 # Fazer a alocação
                 alocar_aula(grade, aula, dia, horario)
                 
                 # Tentar resolver o resto recursivamente
-                if resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice + 1):
+                if resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice + 1, erros_detalhados):
                     return True
                 
                 # Se não funcionou, desfazer a alocação (backtrack)
                 desalocar_aula(grade, aula, dia, horario)
     
     # Se chegamos aqui, não foi possível alocar esta aula
+    erros_detalhados.append({
+        'disciplina': aula['disciplina']['nome'],
+        'professor': aula['professor']['nome'],
+        'turma': aula['turma']['nome'],
+        'tipo_aula': aula['tipo'],
+        'duracao': aula['duracao'],
+        'tentativas': tentativas_feitas,
+        'motivos_rejeicao': analisar_motivos_rejeicao(grade, aula, turno)
+    })
+    
     return False
+
+def analisar_motivos_rejeicao(grade, aula, turno):
+    """Analisa por que uma aula não pode ser alocada"""
+    motivos = []
+    turma_id = aula['turma']['id']
+    professor_id = aula['professor']['id']
+    horarios_turno = TURNOS[turno]['horarios']
+    
+    # Verificar disponibilidade de slots na turma
+    slots_livres_turma = 0
+    for dia in range(5):
+        for horario in range(len(horarios_turno) - aula['duracao'] + 1):
+            slots_consecutivos = True
+            for h in range(horario, horario + aula['duracao']):
+                if grade[turma_id][dia][h] is not None:
+                    slots_consecutivos = False
+                    break
+            if slots_consecutivos:
+                slots_livres_turma += 1
+    
+    if slots_livres_turma == 0:
+        motivos.append(f"Turma {aula['turma']['nome']} não possui {aula['duracao']} horário(s) consecutivo(s) livres")
+    
+    # Verificar conflitos de professor
+    conflitos_professor = 0
+    for dia in range(5):
+        for horario in range(len(horarios_turno) - aula['duracao'] + 1):
+            tem_conflito = False
+            for turma_check_id in grade:
+                for h in range(horario, horario + aula['duracao']):
+                    aula_existente = grade[turma_check_id][dia][h]
+                    if aula_existente and aula_existente['professor']['id'] == professor_id:
+                        tem_conflito = True
+                        break
+                if tem_conflito:
+                    break
+            if tem_conflito:
+                conflitos_professor += 1
+    
+    if conflitos_professor > 10:  # Muitos conflitos
+        motivos.append(f"Professor {aula['professor']['nome']} tem muitos conflitos de horário")
+    
+    # Verificar restrições do professor
+    restricoes_professor = 0
+    restricoes_prof = db.get_restricoes_professor_turno(professor_id, turno)
+    for dia in range(5):
+        for horario in range(len(horarios_turno) - aula['duracao'] + 1):
+            tem_restricao = False
+            for h in range(horario, horario + aula['duracao']):
+                if restricoes_prof.get(str(dia), {}).get(str(h), False):
+                    tem_restricao = True
+                    break
+            if tem_restricao:
+                restricoes_professor += 1
+    
+    if restricoes_professor > 5:
+        motivos.append(f"Professor {aula['professor']['nome']} tem muitas restrições no turno {turno}")
+    
+    # Verificar sobrecarga diária
+    dias_sobrecarregados = 0
+    for dia in range(5):
+        aulas_dia = 0
+        for h in range(len(horarios_turno)):
+            aula_existente = grade[turma_id][dia][h]
+            if aula_existente and aula_existente['professor']['id'] == professor_id:
+                aulas_dia += 1
+        if aulas_dia + aula['duracao'] > 4:
+            dias_sobrecarregados += 1
+    
+    if dias_sobrecarregados >= 3:
+        motivos.append(f"Professor {aula['professor']['nome']} já tem muitas aulas diárias na turma {aula['turma']['nome']}")
+    
+    return motivos if motivos else ["Combinação complexa de restrições"]
 
 def resolver_grade_com_relaxamento(grade, aulas_pendentes, turno):
     """Tentativa de resolver com relaxamento de algumas restrições"""
