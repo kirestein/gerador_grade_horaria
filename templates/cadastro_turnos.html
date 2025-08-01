@@ -1,0 +1,200 @@
+{% extends "base_turnos.html" %}
+
+{% block title %}Cadastro - Sistema de Grade de Horários - Turnos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h2><i class="fas fa-plus me-2"></i>Cadastro de Dados - Turnos Separados</h2>
+        <p class="text-muted">Registre professores, disciplinas, turmas com turnos e suas associações.</p>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Professores -->
+    <div class="col-md-4 mb-4">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0"><i class="fas fa-chalkboard-teacher me-2"></i>Professores</h5>
+            </div>
+            <div class="card-body">
+                <form id="form-professor">
+                    <div class="mb-3">
+                        <input type="text" class="form-control" id="nome-professor" placeholder="Nome do professor" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="fas fa-plus me-1"></i>Adicionar
+                    </button>
+                </form>
+                <hr>
+                <div id="lista-professores">
+                    <p class="text-muted">Nenhum professor cadastrado.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Disciplinas -->
+    <div class="col-md-4 mb-4">
+        <div class="card">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0"><i class="fas fa-book me-2"></i>Disciplinas</h5>
+            </div>
+            <div class="card-body">
+                <form id="form-disciplina">
+                    <div class="mb-3">
+                        <input type="text" class="form-control" id="nome-disciplina" placeholder="Nome da disciplina" required>
+                    </div>
+                    <button type="submit" class="btn btn-success w-100">
+                        <i class="fas fa-plus me-1"></i>Adicionar
+                    </button>
+                </form>
+                <hr>
+                <div id="lista-disciplinas">
+                    <p class="text-muted">Nenhuma disciplina cadastrada.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Turmas -->
+    <div class="col-md-4 mb-4">
+        <div class="card">
+            <div class="card-header bg-info text-white">
+                <h5 class="mb-0"><i class="fas fa-users me-2"></i>Turmas</h5>
+            </div>
+            <div class="card-body">
+                <form id="form-turma">
+                    <div class="mb-3">
+                        <input type="text" class="form-control" id="nome-turma" placeholder="Nome da turma (ex: 6º A)" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="turno-turma" class="form-label">Turno</label>
+                        <select class="form-select" id="turno-turma" required>
+                            <option value="">Selecione o turno...</option>
+                            <option value="manha">Manhã (07:20 - 13:30)</option>
+                            <option value="tarde">Tarde (13:20 - 18:40)</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="tipo-ensino-turma" class="form-label">Tipo de Ensino</label>
+                        <select class="form-select" id="tipo-ensino-turma" required>
+                            <option value="">Selecione o tipo...</option>
+                            <option value="fundamental2">Fundamental II</option>
+                            <option value="medio">Ensino Médio</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-info w-100">
+                        <i class="fas fa-plus me-1"></i>Adicionar
+                    </button>
+                </form>
+                <hr>
+                <div id="lista-turmas">
+                    <p class="text-muted">Nenhuma turma cadastrada.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Associações -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0"><i class="fas fa-link me-2"></i>Associações Professor-Disciplina-Turma</h5>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle me-2"></i>
+                    <strong>Dica:</strong> As associações são criadas por turno. Selecione múltiplas turmas do mesmo turno para criar várias associações de uma vez.
+                </div>
+                
+                <form id="form-associacao" class="row g-3">
+                    <div class="col-md-3">
+                        <label for="select-professor" class="form-label">Professor</label>
+                        <select class="form-select" id="select-professor" required>
+                            <option value="">Selecione...</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="select-disciplina" class="form-label">Disciplina</label>
+                        <select class="form-select" id="select-disciplina" required>
+                            <option value="">Selecione...</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label for="filtro-turno" class="form-label">Filtrar por Turno</label>
+                        <select class="form-select" id="filtro-turno">
+                            <option value="">Todos os turnos</option>
+                            <option value="manha">Manhã</option>
+                            <option value="tarde">Tarde</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label for="select-turmas" class="form-label">Turmas</label>
+                        <select class="form-select" id="select-turmas" multiple size="4" required>
+                            <!-- Opções serão preenchidas via JavaScript -->
+                        </select>
+                        <small class="text-muted">Segure Ctrl/Cmd para selecionar múltiplas turmas</small>
+                        <div id="turmas-selecionadas-info" class="turmas-selecionadas" style="display: none;">
+                            <strong>Turmas selecionadas:</strong>
+                            <div id="turmas-tags"></div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <label for="aulas-semanais" class="form-label">Aulas/Semana</label>
+                                <input type="number" class="form-control" id="aulas-semanais" min="1" max="15" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Configurações</label>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="aulas-duplas">
+                                    <label class="form-check-label" for="aulas-duplas">
+                                        Aulas duplas
+                                    </label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="aulas-triplas">
+                                    <label class="form-check-label" for="aulas-triplas">
+                                        Aulas triplas
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-warning">
+                            <i class="fas fa-link me-1"></i>Criar Associações
+                        </button>
+                        <button type="button" class="btn btn-secondary ms-2" id="btn-limpar-selecao">
+                            <i class="fas fa-eraser me-1"></i>Limpar Seleção
+                        </button>
+                    </div>
+                </form>
+                <hr>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="mb-0">Associações Criadas</h6>
+                    <div>
+                        <button type="button" class="btn btn-outline-danger btn-sm" id="btn-deletar-selecionadas" style="display: none;">
+                            <i class="fas fa-trash me-1"></i>Deletar Selecionadas
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-selecionar-todas">
+                            <i class="fas fa-check-square me-1"></i>Selecionar Todas
+                        </button>
+                    </div>
+                </div>
+                <div id="lista-associacoes">
+                    <p class="text-muted">Nenhuma associação criada.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/cadastro_turnos.js') }}"></script>
+{% endblock %}

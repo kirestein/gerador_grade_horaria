@@ -1,0 +1,173 @@
+{% extends "base_turnos.html" %}
+
+{% block title %}Gerar Grade - Sistema de Grade de Horários - Turnos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h2><i class="fas fa-cogs me-2"></i>Gerar Grade de Horários por Turno</h2>
+        <p class="text-muted">Execute o algoritmo de otimização para gerar as grades de horários separadamente para cada turno.</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card card-turno manha">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0">
+                    <i class="fas fa-sun me-2"></i>Turno da Manhã
+                    <span class="badge turno-manha ms-2">07:20 - 13:30</span>
+                </h5>
+            </div>
+            <div class="card-body">
+                <div id="status-manha" class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>Status:</span>
+                        <span id="status-text-manha" class="badge bg-secondary">Não gerada</span>
+                    </div>
+                </div>
+                
+                <div id="info-manha" class="mb-3">
+                    <h6>Dados do Turno da Manhã:</h6>
+                    <ul class="list-unstyled">
+                        <li><i class="fas fa-users me-2"></i>Turmas: <span id="count-turmas-manha">0</span></li>
+                        <li><i class="fas fa-link me-2"></i>Associações: <span id="count-associacoes-manha">0</span></li>
+                        <li><i class="fas fa-clock me-2"></i>Horários: 7 aulas (Fund II: 6, EM: 7)</li>
+                    </ul>
+                </div>
+                
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-warning" id="btn-gerar-manha">
+                        <i class="fas fa-play me-1"></i>Gerar Grade da Manhã
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" id="btn-validar-manha">
+                        <i class="fas fa-check me-1"></i>Validar Dados
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card card-turno tarde">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0">
+                    <i class="fas fa-moon me-2"></i>Turno da Tarde
+                    <span class="badge turno-tarde ms-2">13:20 - 18:40</span>
+                </h5>
+            </div>
+            <div class="card-body">
+                <div id="status-tarde" class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span>Status:</span>
+                        <span id="status-text-tarde" class="badge bg-secondary">Não gerada</span>
+                    </div>
+                </div>
+                
+                <div id="info-tarde" class="mb-3">
+                    <h6>Dados do Turno da Tarde:</h6>
+                    <ul class="list-unstyled">
+                        <li><i class="fas fa-users me-2"></i>Turmas: <span id="count-turmas-tarde">0</span></li>
+                        <li><i class="fas fa-link me-2"></i>Associações: <span id="count-associacoes-tarde">0</span></li>
+                        <li><i class="fas fa-clock me-2"></i>Horários: 6 aulas</li>
+                    </ul>
+                </div>
+                
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-warning" id="btn-gerar-tarde">
+                        <i class="fas fa-play me-1"></i>Gerar Grade da Tarde
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" id="btn-validar-tarde">
+                        <i class="fas fa-check me-1"></i>Validar Dados
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-info text-white">
+                <h5 class="mb-0"><i class="fas fa-info-circle me-2"></i>Informações do Sistema</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6>Regras Implementadas:</h6>
+                        <ul class="list-unstyled">
+                            <li><i class="fas fa-check text-success me-2"></i>Aulas semanais respeitadas</li>
+                            <li><i class="fas fa-check text-success me-2"></i>Sem conflitos de professor</li>
+                            <li><i class="fas fa-check text-success me-2"></i>Sem conflitos de turma</li>
+                            <li><i class="fas fa-check text-success me-2"></i>Máximo 3 aulas diárias por professor/turma</li>
+                            <li><i class="fas fa-check text-success me-2"></i>Restrições de disponibilidade</li>
+                            <li><i class="fas fa-check text-success me-2"></i>Aulas duplas e triplas agrupadas</li>
+                            <li><i class="fas fa-check text-success me-2"></i>Intervalos automáticos</li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h6>Processo de Geração:</h6>
+                        <ol>
+                            <li>Validação dos dados do turno</li>
+                            <li>Preparação das aulas a serem alocadas</li>
+                            <li>Agrupamento de aulas duplas/triplas</li>
+                            <li>Alocação respeitando todas as restrições</li>
+                            <li>Verificação de conflitos</li>
+                            <li>Otimização da distribuição</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal de Progresso -->
+<div class="modal fade" id="modal-progresso" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="fas fa-cogs me-2"></i>Gerando Grade de Horários
+                </h5>
+            </div>
+            <div class="modal-body text-center">
+                <div class="spinner-border text-primary mb-3" role="status">
+                    <span class="visually-hidden">Carregando...</span>
+                </div>
+                <p id="progresso-texto">Iniciando geração...</p>
+                <div class="progress">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                         role="progressbar" style="width: 0%" id="barra-progresso"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal de Resultado -->
+<div class="modal fade" id="modal-resultado" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="resultado-titulo">Resultado da Geração</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="resultado-conteudo">
+                <!-- Será preenchido via JavaScript -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+                <button type="button" class="btn btn-primary" id="btn-visualizar-grade">
+                    <i class="fas fa-eye me-1"></i>Visualizar Grade
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/gerar_grade_turnos.js') }}"></script>
+{% endblock %}

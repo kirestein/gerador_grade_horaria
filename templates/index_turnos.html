@@ -1,0 +1,154 @@
+{% extends "base_turnos.html" %}
+
+{% block title %}Início - Sistema de Grade de Horários - Turnos{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="jumbotron bg-light p-5 rounded-3 mb-4">
+            <h1 class="display-4">Sistema de Grade de Horários - Turnos Separados</h1>
+            <p class="lead">Gerencie grades de horários para turnos da manhã e tarde de forma independente.</p>
+            <hr class="my-4">
+            <p>Este sistema permite criar grades separadas para cada turno, respeitando os horários específicos do Fundamental II e Ensino Médio.</p>
+        </div>
+    </div>
+</div>
+
+<!-- Informações dos Turnos -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card card-turno manha h-100">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0">
+                    <i class="fas fa-sun me-2"></i>Turno da Manhã
+                    <span class="badge turno-manha ms-2">07:20 - 13:30</span>
+                </h5>
+            </div>
+            <div class="card-body">
+                <h6>Horários das Aulas:</h6>
+                <ul class="list-unstyled">
+                    <li><strong>1ª aula:</strong> 07:20 - 08:10</li>
+                    <li><strong>2ª aula:</strong> 08:10 - 09:00</li>
+                    <li><strong>3ª aula:</strong> 09:00 - 09:50</li>
+                    <li><strong>Intervalo:</strong> 09:50 - 10:10 (20min)</li>
+                    <li><strong>4ª aula:</strong> 10:10 - 11:00</li>
+                    <li><strong>5ª aula:</strong> 11:00 - 11:50</li>
+                    <li><strong>6ª aula:</strong> 11:50 - 12:40 (Fund II)</li>
+                    <li><strong>7ª aula:</strong> 12:40 - 13:30 (Ensino Médio)</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card card-turno tarde h-100">
+            <div class="card-header bg-warning text-dark">
+                <h5 class="mb-0">
+                    <i class="fas fa-moon me-2"></i>Turno da Tarde
+                    <span class="badge turno-tarde ms-2">13:20 - 18:40</span>
+                </h5>
+            </div>
+            <div class="card-body">
+                <h6>Horários das Aulas:</h6>
+                <ul class="list-unstyled">
+                    <li><strong>1ª aula:</strong> 13:20 - 14:10</li>
+                    <li><strong>2ª aula:</strong> 14:10 - 15:00</li>
+                    <li><strong>3ª aula:</strong> 15:00 - 15:50</li>
+                    <li><strong>Intervalo:</strong> 15:50 - 16:10 (20min)</li>
+                    <li><strong>4ª aula:</strong> 16:10 - 17:00</li>
+                    <li><strong>5ª aula:</strong> 17:00 - 17:50</li>
+                    <li><strong>6ª aula:</strong> 17:50 - 18:40</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body text-center">
+                <i class="fas fa-plus fa-3x text-primary mb-3"></i>
+                <h5 class="card-title">Cadastro</h5>
+                <p class="card-text">Registre professores, disciplinas, turmas com seus turnos e associações.</p>
+                <a href="{{ url_for('cadastro') }}" class="btn btn-primary">Acessar</a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body text-center">
+                <i class="fas fa-ban fa-3x text-warning mb-3"></i>
+                <h5 class="card-title">Restrições</h5>
+                <p class="card-text">Defina horários indisponíveis por professor e turno.</p>
+                <a href="{{ url_for('restricoes') }}" class="btn btn-warning">Acessar</a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body text-center">
+                <i class="fas fa-cogs fa-3x text-success mb-3"></i>
+                <h5 class="card-title">Gerar Grade</h5>
+                <p class="card-text">Execute o algoritmo para cada turno separadamente.</p>
+                <a href="{{ url_for('gerar_grade') }}" class="btn btn-success">Acessar</a>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 col-lg-3 mb-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body text-center">
+                <i class="fas fa-eye fa-3x text-info mb-3"></i>
+                <h5 class="card-title">Visualizar Grade</h5>
+                <p class="card-text">Visualize e exporte as grades por turno em PDF.</p>
+                <a href="{{ url_for('visualizar_grade') }}" class="btn btn-info">Acessar</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-5">
+    <div class="col-12">
+        <h3>Funcionalidades do Sistema com Turnos</h3>
+        <div class="row">
+            <div class="col-md-6">
+                <h5><i class="fas fa-check text-success me-2"></i>Regras Implementadas</h5>
+                <ul class="list-unstyled">
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Turnos separados (manhã e tarde)</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Horários específicos por turno</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Intervalos respeitados automaticamente</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Fundamental II vs Ensino Médio</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Restrições por turno</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Geração independente de grades</li>
+                </ul>
+            </div>
+            <div class="col-md-6">
+                <h5><i class="fas fa-file-pdf text-danger me-2"></i>Relatórios em PDF</h5>
+                <ul class="list-unstyled">
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Grade por professor e turno</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Grade por turma com turno</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Identificação clara do turno</li>
+                    <li><i class="fas fa-chevron-right text-primary me-2"></i>Horários específicos no PDF</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="alert alert-info">
+            <h5><i class="fas fa-info-circle me-2"></i>Como Funciona</h5>
+            <p class="mb-0">
+                <strong>1.</strong> Cadastre turmas especificando o turno (manhã/tarde) e tipo de ensino<br>
+                <strong>2.</strong> Defina restrições por professor e turno<br>
+                <strong>3.</strong> Gere grades separadamente para cada turno<br>
+                <strong>4.</strong> Visualize e exporte relatórios específicos por turno
+            </p>
+        </div>
+    </div>
+</div>
+{% endblock %}
