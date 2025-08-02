@@ -52,6 +52,23 @@ class VisualizarGradeTurnosManager {
             this.exportarLote('turma', 'tarde');
         });
 
+        // Botões de exportação consolidada
+        document.getElementById('btn-exportar-consolidado-professores-manha').addEventListener('click', () => {
+            this.exportarConsolidado('professor', 'manha');
+        });
+
+        document.getElementById('btn-exportar-consolidado-professores-tarde').addEventListener('click', () => {
+            this.exportarConsolidado('professor', 'tarde');
+        });
+
+        document.getElementById('btn-exportar-consolidado-turmas-manha').addEventListener('click', () => {
+            this.exportarConsolidado('turma', 'manha');
+        });
+
+        document.getElementById('btn-exportar-consolidado-turmas-tarde').addEventListener('click', () => {
+            this.exportarConsolidado('turma', 'tarde');
+        });
+
         // Listener para dados carregados
         document.addEventListener('dataLoaded', (e) => {
             this.updateUI(e.detail);
@@ -337,28 +354,65 @@ class VisualizarGradeTurnosManager {
         `;
     }
 
-    exportarPDF() {
+    async exportarPDF() {
         if (!this.gradeAtual || !this.turnoAtual || !this.tipoAtual || !this.itemAtual) {
             Utils.showNotification('Visualize uma grade primeiro', 'warning');
             return;
         }
 
-        let url;
-        if (this.tipoAtual === 'professor') {
-            url = `/api/export-professor/${this.itemAtual}/${this.turnoAtual}`;
-        } else {
-            url = `/api/export-turma/${this.itemAtual}`;
+        try {
+            let url;
+            if (this.tipoAtual === 'professor') {
+                url = `/api/export-professor/${this.itemAtual}/${this.turnoAtual}`;
+            } else {
+                url = `/api/export-turma/${this.itemAtual}`;
+            }
+
+            // Fazer download usando fetch para melhor controle
+            const response = await fetch(url);
+            
+            if (!response.ok) {
+                throw new Error(`Erro HTTP: ${response.status}`);
+            }
+
+            const blob = await response.blob();
+            
+            // Criar URL temporária para o blob
+            const blobUrl = window.URL.createObjectURL(blob);
+            
+            // Criar link temporário para download
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            
+            // Definir nome do arquivo
+            const contentDisposition = response.headers.get('Content-Disposition');
+            let filename = 'grade.pdf';
+            if (contentDisposition) {
+                const matches = contentDisposition.match(/filename="(.+)"/);
+                if (matches) {
+                    filename = matches[1];
+                }
+            }
+            
+            link.download = filename;
+            link.style.display = 'none';
+            
+            // Adicionar ao DOM, clicar e remover
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            // Limpar URL temporária
+            setTimeout(() => {
+                window.URL.revokeObjectURL(blobUrl);
+            }, 1000);
+
+            Utils.showNotification('PDF exportado com sucesso!', 'success');
+            
+        } catch (error) {
+            console.error('Erro na exportação PDF:', error);
+            Utils.showNotification('Erro ao exportar PDF', 'danger');
         }
-
-        // Criar link temporário para download
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = '';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-
-        Utils.showNotification('PDF exportado com sucesso!', 'success');
     }
 
     imprimirGrade() {
@@ -388,38 +442,128 @@ class VisualizarGradeTurnosManager {
                 return;
             }
 
+            let sucessos = 0;
+            let falhas = 0;
+
             for (let i = 0; i < items.length; i++) {
                 const item = items[i];
                 const progresso = ((i + 1) / items.length) * 100;
                 
                 this.atualizarProgressoExportacao(progresso, `Exportando ${tipo} ${i + 1}/${items.length}: ${item.nome}`);
                 
-                let url;
-                if (tipo === 'professor') {
-                    url = `/api/export-professor/${item.id}/${turno}`;
-                } else {
-                    url = `/api/export-turma/${item.id}`;
+                try {
+                    let url;
+                    if (tipo === 'professor') {
+                        url = `/api/export-professor/${item.id}/${turno}`;
+                    } else {
+                        url = `/api/export-turma/${item.id}`;
+                    }
+
+                    // Fazer download usando fetch
+                    const response = await fetch(url);
+                    
+                    if (!response.ok) {
+                        throw new Error(`Erro HTTP: ${response.status}`);
+                    }
+
+                    const blob = await response.blob();
+                    const blobUrl = window.URL.createObjectURL(blob);
+                    
+                    // Criar link temporário para download
+                    const link = document.createElement('a');
+                    link.href = blobUrl;
+                    
+                    // Nome do arquivo baseado no item
+                    const filename = `grade_${item.nome.replace(/\s+/g, '_')}_${turno}.pdf`;
+                    link.download = filename;
+                    link.style.display = 'none';
+                    
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    
+                    // Limpar URL temporária
+                    setTimeout(() => {
+                        window.URL.revokeObjectURL(blobUrl);
+                    }, 1000);
+                    
+                    sucessos++;
+                    
+                } catch (error) {
+                    console.error(`Erro ao exportar ${item.nome}:`, error);
+                    falhas++;
                 }
 
-                // Criar link temporário para download
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = '';
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-
-                // Pequeno delay entre downloads
-                await this.delay(500);
+                // Delay entre downloads para evitar sobrecarga
+                await this.delay(800);
             }
 
             this.fecharModalExportacao();
-            Utils.showNotification(`${items.length} PDFs exportados com sucesso!`, 'success');
+            
+            if (falhas === 0) {
+                Utils.showNotification(`${sucessos} PDFs exportados com sucesso!`, 'success');
+            } else {
+                Utils.showNotification(`${sucessos} PDFs exportados, ${falhas} falharam`, 'warning');
+            }
 
         } catch (error) {
             this.fecharModalExportacao();
             Utils.showNotification('Erro na exportação em lote', 'danger');
             console.error('Erro:', error);
+        }
+    }
+
+    imprimirGrade() {
+        if (!this.gradeAtual) {
+            Utils.showNotification('Visualize uma grade primeiro', 'warning');
+            return;
+        }
+
+        window.print();
+    }
+
+    async exportarConsolidado(tipo, turno) {
+        try {
+            let url;
+            if (tipo === 'professor') {
+                url = `/api/export-todos-professores/${turno}`;
+            } else {
+                url = `/api/export-todas-turmas/${turno}`;
+            }
+
+            // Fazer download usando fetch
+            const response = await fetch(url);
+            
+            if (!response.ok) {
+                throw new Error(`Erro HTTP: ${response.status}`);
+            }
+
+            const blob = await response.blob();
+            const blobUrl = window.URL.createObjectURL(blob);
+            
+            // Criar link temporário para download
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            
+            // Nome do arquivo baseado no tipo e turno
+            const filename = `grades_consolidadas_${tipo}s_${turno}.pdf`;
+            link.download = filename;
+            link.style.display = 'none';
+            
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            // Limpar URL temporária
+            setTimeout(() => {
+                window.URL.revokeObjectURL(blobUrl);
+            }, 1000);
+
+            Utils.showNotification(`PDF consolidado de ${tipo}s exportado com sucesso!`, 'success');
+            
+        } catch (error) {
+            console.error('Erro na exportação consolidada:', error);
+            Utils.showNotification('Erro ao exportar PDF consolidado', 'danger');
         }
     }
 

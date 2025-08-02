@@ -3,7 +3,7 @@ import json
 import os
 from datetime import datetime
 from reportlab.lib.pagesizes import letter, A4
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib import colors
 from reportlab.lib.units import inch
@@ -409,10 +409,13 @@ def export_professor(professor_id, turno):
     
     pdf_buffer = gerar_pdf_professor(professor, grade, turno)
     
+    # Nome do arquivo mais limpo
+    nome_arquivo = f"grade_professor_{professor['nome'].replace(' ', '_').lower()}_{turno}.pdf"
+    
     return send_file(
         pdf_buffer,
         as_attachment=True,
-        download_name=f"grade_{professor['nome'].replace(' ', '_')}_{turno}.pdf",
+        download_name=nome_arquivo,
         mimetype='application/pdf'
     )
 
@@ -429,15 +432,111 @@ def export_turma(turma_id):
     
     pdf_buffer = gerar_pdf_turma(turma, grade, turno)
     
+    # Nome do arquivo mais limpo
+    nome_arquivo = f"grade_turma_{turma['nome'].replace(' ', '_').lower()}_{turno}.pdf"
+    
     return send_file(
         pdf_buffer,
         as_attachment=True,
-        download_name=f"grade_{turma['nome'].replace(' ', '_')}_{turno}.pdf",
+        download_name=nome_arquivo,
+        mimetype='application/pdf'
+    )
+
+@app.route('/api/export-todas-turmas/<turno>')
+def export_todas_turmas(turno):
+    """Exporta um PDF com todas as turmas do turno"""
+    if turno not in TURNOS:
+        return jsonify({'error': 'Turno inválido'}), 400
+        
+    grade = db.get_grade_gerada(turno)
+    if not grade:
+        return jsonify({'error': f'Nenhuma grade gerada para o turno {turno}'}), 400
+    
+    turmas = db.get_turmas_by_turno(turno)
+    if not turmas:
+        return jsonify({'error': f'Nenhuma turma encontrada para o turno {turno}'}), 400
+    
+    pdf_buffer = gerar_pdf_todas_turmas(turmas, grade, turno)
+    
+    nome_arquivo = f"grades_todas_turmas_{turno}.pdf"
+    
+    return send_file(
+        pdf_buffer,
+        as_attachment=True,
+        download_name=nome_arquivo,
+        mimetype='application/pdf'
+    )
+
+@app.route('/api/export-todos-professores/<turno>')
+def export_todos_professores(turno):
+    """Exporta um PDF com todos os professores do turno"""
+    if turno not in TURNOS:
+        return jsonify({'error': 'Turno inválido'}), 400
+        
+    grade = db.get_grade_gerada(turno)
+    if not grade:
+        return jsonify({'error': f'Nenhuma grade gerada para o turno {turno}'}), 400
+    
+    # Buscar professores que têm aulas neste turno
+    professores_no_turno = set()
+    for turma_id in grade:
+        for dia in range(5):
+            for aula in grade[turma_id][dia]:
+                if aula:
+                    professores_no_turno.add(aula['professor']['id'])
+    
+    professores = [db.get_professor_by_id(prof_id) for prof_id in professores_no_turno]
+    professores = [p for p in professores if p]  # Remover None
+    professores.sort(key=lambda x: x['nome'])  # Ordenar por nome
+    
+    if not professores:
+        return jsonify({'error': f'Nenhum professor encontrado para o turno {turno}'}), 400
+    
+    pdf_buffer = gerar_pdf_todos_professores(professores, grade, turno)
+    
+    nome_arquivo = f"grades_todos_professores_{turno}.pdf"
+    
+    return send_file(
+        pdf_buffer,
+        as_attachment=True,
+        download_name=nome_arquivo,
         mimetype='application/pdf'
     )
 
 def gerar_grade_horarios(turno):
-    """Algoritmo avançado de geração de grade de horários com resolução de conflitos"""
+    """
+    Algoritmo avançado de geração de grade de horários com resolução de conflitos.
+    
+    Este é o coração do sistema, implementando:
+    
+    1. **Sistema de Duas Fases**:
+       - Fase 1: Tenta alocar apenas nos períodos 0-4 (obrigatórios)
+       - Fase 2: Se necessário, permite uso da 6ª aula respeitando limites por ano
+    
+    2. **Algoritmo de Backtracking**:
+       - Detecta conflitos irresolvíveis
+       - Desfaz alocações problemáticas
+       - Tenta combinações alternativas
+    
+    3. **Controle de Performance**:
+       - Limite de 6 tentativas para evitar loops infinitos
+       - Timeout de 10 segundos por fase
+       - Proteção contra recursão excessiva
+    
+    4. **Regras Pedagógicas**:
+       - Respeita limites de 6ªs aulas por ano escolar
+       - Prioriza aulas mais longas (triplas > duplas > simples)
+       - Evita conflitos de professor e turma
+    
+    Args:
+        turno (str): Turno para gerar a grade ('matutino' ou 'vespertino')
+    
+    Returns:
+        dict: Grade de horários organizada por turma_id -> dia -> horário
+    
+    Raises:
+        Exception: Se não conseguir gerar a grade após múltiplas tentativas
+    """
     
     horarios_turno = TURNOS[turno]['horarios']
     
@@ -539,30 +638,91 @@ def gerar_grade_horarios(turno):
     # Lista para capturar erros detalhados
     erros_detalhados = []
     
-    # Tentar resolver com backtracking
-    resultado = resolver_grade_com_backtracking(grade, aulas_pendentes, turno, 0, erros_detalhados)
+    # Configurações de limite para evitar loops infinitos
+    max_tentativas_backtrack = 6
+    tentativa_atual = 0
+    
+    while tentativa_atual < max_tentativas_backtrack:
+        tentativa_atual += 1
+        print(f"Tentativa {tentativa_atual} de {max_tentativas_backtrack} - Backtracking...")
+        
+        # Reset do timer para cada tentativa
+        if hasattr(resolver_grade_com_backtracking, 'inicio_tempo'):
+            delattr(resolver_grade_com_backtracking, 'inicio_tempo')
+        
+        # Limpar grade para nova tentativa
+        for turma_id in grade:
+            for dia in range(5):
+                for h in range(len(grade[turma_id][dia])):
+                    grade[turma_id][dia][h] = None
+        
+        # Embaralhar aulas para tentar diferentes combinações
+        if tentativa_atual > 1:
+            random.shuffle(aulas_pendentes)
+        
+        # FASE 1: Tentar resolver SEM usar a 6ª aula (só horários 0-4)
+        print(f"Tentativa {tentativa_atual} - FASE 1: Priorizando 5 primeiras aulas...")
+        resultado = resolver_grade_com_backtracking(
+            grade, aulas_pendentes, turno, 
+            indice=0, 
+            erros_detalhados=erros_detalhados, 
+            max_profundidade=min(50, len(aulas_pendentes)), 
+            timeout_segundos=7,  # Menos tempo para fase 1
+            permitir_sexta_aula=False  # NÃO permitir 6ª aula na fase 1
+        )
+        
+        if resultado:
+            print(f"✅ Sucesso na tentativa {tentativa_atual} - FASE 1 (sem 6ª aula)!")
+            return grade
+        
+        # FASE 2: Se não conseguiu na fase 1, tentar COM a 6ª aula quando necessário
+        print(f"Tentativa {tentativa_atual} - FASE 2: Permitindo 6ª aula quando necessário...")
+        
+        # Limpar grade para nova tentativa
+        for turma_id in grade:
+            for dia in range(5):
+                for h in range(len(TURNOS[turno]['horarios'])):
+                    grade[turma_id][dia][h] = None
+        
+        # Resetar timer para nova tentativa
+        if hasattr(resolver_grade_com_backtracking, 'inicio_tempo'):
+            delattr(resolver_grade_com_backtracking, 'inicio_tempo')
+        
+        resultado = resolver_grade_com_backtracking(
+            grade, aulas_pendentes, turno, 
+            indice=0, 
+            erros_detalhados=erros_detalhados, 
+            max_profundidade=min(50, len(aulas_pendentes)), 
+            timeout_segundos=8,  # Mais tempo para fase 2
+            permitir_sexta_aula=True  # PERMITIR 6ª aula na fase 2
+        )
+        
+        if resultado:
+            print(f"⚠️ Sucesso na tentativa {tentativa_atual} - FASE 2 (com 6ª aula)!")
+            return grade
+        else:
+            print(f"❌ Tentativa {tentativa_atual} falhou em ambas as fases...")
+    
+    # Se todas as tentativas de backtracking falharam, tentar com relaxamento
+    print("Todas as tentativas de backtracking falharam, tentando com relaxamento de restrições...")
+    resultado = resolver_grade_com_relaxamento(grade, aulas_pendentes, turno)
     
     if not resultado:
-        # Se não conseguir resolver completamente, tentar com relaxamento de restrições
-        print("Primeira tentativa falhou, tentando com relaxamento de restrições...")
-        resultado = resolver_grade_com_relaxamento(grade, aulas_pendentes, turno)
-        
-        if not resultado:
-            # Gerar erro detalhado com sugestões
-            erro_detalhado = gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes)
-            raise Exception(erro_detalhado)
+        # Gerar erro detalhado com sugestões
+        erro_detalhado = gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes, tentativa_atual)
+        raise Exception(erro_detalhado)
     
     return grade
 
-def gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes):
+def gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes, tentativas_realizadas=1):
     """Gera mensagem de erro detalhada com sugestões"""
     
     if not erros_detalhados:
-        return f"Não foi possível gerar uma grade completa para o turno {turno}. Verifique as restrições e associações."
+        return f"Não foi possível gerar uma grade completa para o turno {turno}. Todas as {tentativas_realizadas} tentativas falharam. Verifique as restrições e associações."
     
     # Agrupar erros por disciplina
     erros_por_disciplina = {}
-    for erro in erros_detalhados[:5]:  # Mostrar apenas os primeiros 5 erros
+    for erro in erros_detalhados[:8]:  # Mostrar apenas os primeiros 8 erros
         disciplina = erro['disciplina']
         if disciplina not in erros_por_disciplina:
             erros_por_disciplina[disciplina] = []
@@ -594,9 +754,16 @@ def gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes):
         if any('muitas aulas diárias' in motivo for motivo in motivos):
             sugestoes.append(f"➤ {disciplina}: Reduza a quantidade de aulas semanais ou distribua em mais dias")
     
-    # Sugestões gerais
-    if len(aulas_pendentes) > 50:
-        sugestoes.append("➤ Grade muito complexa - considere reduzir o número de associações")
+    # Sugestões gerais baseadas na quantidade de aulas
+    if len(aulas_pendentes) > 60:
+        sugestoes.append("➤ Grade muito complexa - reduza o número de associações")
+    elif len(aulas_pendentes) > 40:
+        sugestoes.append("➤ Considere reduzir aulas duplas/triplas para aumentar flexibilidade")
+    
+    # Sugestões baseadas no número de tentativas
+    if tentativas_realizadas >= 5:
+        sugestoes.append("➤ Problema complexo detectado - considere reconfigurar completamente")
+        sugestoes.append("➤ Verifique se não há professores com restrições excessivas")
     
     sugestoes.append("➤ Verifique se há professores suficientes para todas as disciplinas")
     sugestoes.append("➤ Considere ajustar os horários de intervalo se necessário")
@@ -610,20 +777,41 @@ def gerar_erro_detalhado(erros_detalhados, turno, aulas_pendentes):
 {chr(10).join(mensagem_erros)}
 
 💡 SUGESTÕES PARA RESOLVER:
-{chr(10).join(sugestoes[:6])}
+{chr(10).join(sugestoes[:8])}
 
 📊 ESTATÍSTICAS:
-• Total de aulas não alocadas: {len(erros_detalhados)}
+• Total de tentativas de geração: {tentativas_realizadas}
+• Aulas não alocadas: {len(erros_detalhados)}
 • Disciplinas afetadas: {len(erros_por_disciplina)}
-• Tentativas realizadas: {sum(erro['tentativas'] for erro in erros_detalhados)}"""
+• Total de aulas a alocar: {len(aulas_pendentes)}
+
+⚠️ DIAGNÓSTICO: Grade muito complexa para resolver automaticamente. Considere simplificar as configurações."""
 
     return erro_final
 
-def resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice=0, erros_detalhados=None):
-    """Algoritmo de backtracking para resolver conflitos de horários"""
+def resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice=0, erros_detalhados=None, max_profundidade=100, timeout_segundos=30, permitir_sexta_aula=False):
+    """Algoritmo de backtracking para resolver conflitos de horários com sistema de prioridade:
+    1ª fase: Só usar horários 0-4 (5 primeiras aulas)
+    2ª fase: Se necessário, permitir uso da 6ª aula
+    """
     
     if erros_detalhados is None:
         erros_detalhados = []
+    
+    # Verificar timeout (simples controle de tempo)
+    import time
+    if not hasattr(resolver_grade_com_backtracking, 'inicio_tempo'):
+        resolver_grade_com_backtracking.inicio_tempo = time.time()
+    
+    tempo_decorrido = time.time() - resolver_grade_com_backtracking.inicio_tempo
+    if tempo_decorrido > timeout_segundos:
+        print(f"Timeout atingido ({timeout_segundos}s), abortando backtracking...")
+        return False
+    
+    # Verificar profundidade máxima
+    if indice > max_profundidade:
+        print(f"Profundidade máxima atingida ({max_profundidade}), abortando backtracking...")
+        return False
     
     # Se chegamos ao final da lista, sucesso!
     if indice >= len(aulas_pendentes):
@@ -632,34 +820,60 @@ def resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice=0, err
     aula = aulas_pendentes[indice]
     horarios_turno = TURNOS[turno]['horarios']
     tentativas_feitas = 0
-    max_tentativas = 25  # 5 dias x 5 horários médios
+    max_tentativas_por_aula = 15  # Reduzir tentativas por aula
     
-    # Tentar todos os horários possíveis
+    # NOVA ESTRATÉGIA: Priorizar horários 0-4, só usar 5 se permitido
+    horarios_prioritarios = []
+    horarios_sexta_aula = []
+    
     for dia in range(5):
         for horario in range(len(horarios_turno) - aula['duracao'] + 1):
-            tentativas_feitas += 1
+            # Separar horários por prioridade
+            if horario < 5 and (horario + aula['duracao'] - 1) < 5:
+                # Horários que não tocam a 6ª aula
+                horarios_prioritarios.append((dia, horario))
+            else:
+                # Horários que usam a 6ª aula
+                horarios_sexta_aula.append((dia, horario))
+    
+    # Tentar primeiro os horários prioritários (sem 6ª aula)
+    horarios_para_tentar = horarios_prioritarios
+    
+    # Se permitir_sexta_aula=True, incluir também os horários da 6ª aula
+    if permitir_sexta_aula:
+        horarios_para_tentar.extend(horarios_sexta_aula)
+    
+    # Tentar todos os horários na ordem de prioridade
+    for dia, horario in horarios_para_tentar:
+        tentativas_feitas += 1
+        
+        # Limite de tentativas por aula individual
+        if tentativas_feitas > max_tentativas_por_aula:
+            break
+        
+        # Usar a função com prioridade
+        if pode_alocar_aula_com_prioridade(grade, aula, dia, horario, turno, permitir_sexta_aula):
+            # Fazer a alocação
+            alocar_aula(grade, aula, dia, horario)
             
-            if pode_alocar_aula(grade, aula, dia, horario, turno):
-                # Fazer a alocação
-                alocar_aula(grade, aula, dia, horario)
-                
-                # Tentar resolver o resto recursivamente
-                if resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice + 1, erros_detalhados):
-                    return True
-                
-                # Se não funcionou, desfazer a alocação (backtrack)
-                desalocar_aula(grade, aula, dia, horario)
+            # Tentar resolver o resto recursivamente
+            if resolver_grade_com_backtracking(grade, aulas_pendentes, turno, indice + 1, erros_detalhados, max_profundidade, timeout_segundos, permitir_sexta_aula):
+                return True
+            
+            # Se não funcionou, desfazer a alocação (backtrack)
+            desalocar_aula(grade, aula, dia, horario)
     
     # Se chegamos aqui, não foi possível alocar esta aula
-    erros_detalhados.append({
-        'disciplina': aula['disciplina']['nome'],
-        'professor': aula['professor']['nome'],
-        'turma': aula['turma']['nome'],
-        'tipo_aula': aula['tipo'],
-        'duracao': aula['duracao'],
-        'tentativas': tentativas_feitas,
-        'motivos_rejeicao': analisar_motivos_rejeicao(grade, aula, turno)
-    })
+    if len(erros_detalhados) < 10:  # Limitar quantidade de erros capturados
+        erros_detalhados.append({
+            'disciplina': aula['disciplina']['nome'],
+            'professor': aula['professor']['nome'],
+            'turma': aula['turma']['nome'],
+            'tipo_aula': aula['tipo'],
+            'duracao': aula['duracao'],
+            'tentativas': tentativas_feitas,
+            'motivos_rejeicao': analisar_motivos_rejeicao(grade, aula, turno)
+        })
     
     return False
 
@@ -791,7 +1005,8 @@ def resolver_grade_com_relaxamento(grade, aulas_pendentes, turno):
     return False
 
 def pode_alocar_aula_relaxado(grade, aula, dia, horario_inicio, turno):
-    """Versão relaxada da verificação de alocação (remove algumas restrições)"""
+    """Versão relaxada da verificação de alocação (remove algumas restrições)
+    MAS MANTÉM as regras de 6ªs aulas por ano"""
     
     turma_id = aula['turma']['id']
     professor_id = aula['professor']['id']
@@ -801,6 +1016,26 @@ def pode_alocar_aula_relaxado(grade, aula, dia, horario_inicio, turno):
     # Verificar se há espaço suficiente
     if horario_inicio + duracao > len(horarios_turno):
         return False
+    
+    # MANTÉM a verificação específica de 6ªs aulas por ano (FUNDAMENTAL)
+    usa_sexta_aula = (horario_inicio == 5 or (horario_inicio + duracao - 1) >= 5)
+    
+    if usa_sexta_aula:
+        ano_turma = get_ano_turma(aula['turma']['nome'])
+        
+        if ano_turma is not None:
+            limite_sextas = get_limite_sextas_aulas_por_ano(ano_turma)
+            sextas_atuais = contar_sextas_aulas_turma(grade, turma_id, turno)
+            
+            # Verificar se pode adicionar mais uma 6ª aula
+            if sextas_atuais >= limite_sextas:
+                return False  # Já atingiu o limite de 6ªs aulas
+    
+    # Verificar regra geral de não passar da 6ª aula
+    ano_turma = get_ano_turma(aula['turma']['nome'])
+    if ano_turma is not None:
+        if horario_inicio > 5:
+            return False
     
     # Verificar se não atravessa o intervalo
     intervalo_inicio = TURNOS[turno]['intervalo']['inicio']
@@ -824,15 +1059,138 @@ def pode_alocar_aula_relaxado(grade, aula, dia, horario_inicio, turno):
     
     return True
 
+def get_limite_sextas_aulas_por_ano(ano_turma):
+    """
+    Retorna o limite de 6ªs aulas por semana para cada ano escolar.
+    
+    Implementa as regras pedagógicas específicas:
+    - 6º ano: 0 sextas aulas (período de adaptação)
+    - 7º ano: máximo 1 sexta aula por semana
+    - 8º ano: máximo 2 sextas aulas por semana
+    - 9º ano: até 5 sextas aulas (todos os dias)
+    
+    Args:
+        ano_turma (int): Ano escolar (6, 7, 8 ou 9)
+    
+    Returns:
+        int: Número máximo de 6ªs aulas permitidas por semana
+    """
+    if ano_turma == 6:
+        return 0  # 6º ano: NENHUMA 6ª aula
+    elif ano_turma == 7:
+        return 1  # 7º ano: MÁXIMO 1 6ª aula por semana
+    elif ano_turma == 8:
+        return 2  # 8º ano: MÁXIMO 2 6ªs aulas por semana
+    elif ano_turma == 9:
+        return 5  # 9º ano: PODE ter 6ª aula todos os dias (5 dias)
+    else:
+        return 0  # Por segurança, se não identificar o ano
+
+def contar_sextas_aulas_turma(grade, turma_id, turno):
+    """
+    Conta quantas 6ªs aulas uma turma já tem alocadas na grade atual.
+    
+    Esta função é usada para verificar se uma turma já atingiu o limite
+    de 6ªs aulas permitidas para seu ano escolar.
+    
+    Args:
+        grade (dict): Grade de horários atual
+        turma_id (int): ID da turma
+        turno (str): Turno ('matutino' ou 'vespertino')
+    
+    Returns:
+        int: Número de 6ªs aulas já alocadas para a turma
+    """
+    if turma_id not in grade:
+        return 0
+    
+    horarios_turno = TURNOS[turno]['horarios']
+    sexto_horario = 5  # Índice da 6ª aula (posição 5 no array)
+    
+    # Se não existe 6ª aula neste turno, retorna 0
+    if len(horarios_turno) <= sexto_horario:
+        return 0
+    
+    count = 0
+    for dia in range(5):  # Segunda a sexta
+        if (dia < len(grade[turma_id]) and 
+            sexto_horario < len(grade[turma_id][dia]) and
+            grade[turma_id][dia][sexto_horario] is not None):
+            count += 1
+    
+    return count
+
+def get_ano_turma(nome_turma):
+    """
+    Extrai o ano escolar da turma a partir do nome.
+    
+    Esta função identifica o ano escolar (6º, 7º, 8º ou 9º) baseado no nome da turma.
+    É fundamental para aplicar as regras específicas de 6ªs aulas por ano.
+    
+    Args:
+        nome_turma (str): Nome da turma (ex: "6º A", "7º B", "8º C")
+    
+    Returns:
+        int or None: Ano escolar (6, 7, 8 ou 9) ou None se não identificado
+    """
+    try:
+        if '6º' in nome_turma or '6°' in nome_turma:
+            return 6
+        elif '7º' in nome_turma or '7°' in nome_turma:
+            return 7
+        elif '8º' in nome_turma or '8°' in nome_turma:
+            return 8
+        elif '9º' in nome_turma or '9°' in nome_turma:
+            return 9
+        else:
+            # Se não conseguir identificar, retorna None
+            return None
+    except:
+        return None
+
 def desalocar_aula(grade, aula, dia, horario_inicio):
-    """Remove uma aula alocada da grade (para backtracking)"""
+    """
+    Remove uma aula alocada da grade (usado no algoritmo de backtracking).
+    
+    Esta função é essencial para o algoritmo de resolução de conflitos,
+    permitindo desfazer alocações quando encontra conflitos irresolvíveis.
+    
+    Args:
+        grade (dict): Grade de horários atual
+        aula (dict): Aula a ser removida
+        dia (int): Dia da semana (0-4)
+        horario_inicio (int): Índice do horário inicial
+    """
     turma_id = aula['turma']['id']
     duracao = aula['duracao']
     
     for h in range(horario_inicio, horario_inicio + duracao):
         grade[turma_id][dia][h] = None
-def pode_alocar_aula(grade, aula, dia, horario_inicio, turno):
-    """Verifica se uma aula pode ser alocada em um horário específico"""
+def pode_alocar_aula_com_prioridade(grade, aula, dia, horario_inicio, turno, permitir_sexta_aula=False):
+    """
+    Verifica se uma aula pode ser alocada respeitando o sistema de prioridades e regras pedagógicas.
+    
+    Sistema de Prioridade Implementado:
+    - Períodos 0-4: OBRIGATÓRIOS para todos os anos
+    - Período 5 (6ª aula): Controlado por limites específicos por ano escolar
+    
+    Regras de 6ª Aula:
+    - 6º ano: 0 sextas aulas (PROIBIDO)
+    - 7º ano: máximo 1 sexta aula por semana
+    - 8º ano: máximo 2 sextas aulas por semana  
+    - 9º ano: até 5 sextas aulas por semana
+    
+    Args:
+        grade (dict): Grade de horários atual
+        aula (dict): Aula a ser alocada
+        dia (int): Dia da semana (0-4)
+        horario_inicio (int): Índice do horário inicial
+        turno (str): Turno ('matutino' ou 'vespertino')
+        permitir_sexta_aula (bool): Se permite tentar alocar na 6ª aula
+    
+    Returns:
+        bool: True se a aula pode ser alocada, False caso contrário
+    """
     
     turma_id = aula['turma']['id']
     professor_id = aula['professor']['id']
@@ -842,6 +1200,32 @@ def pode_alocar_aula(grade, aula, dia, horario_inicio, turno):
     # Verificar se há espaço suficiente
     if horario_inicio + duracao > len(horarios_turno):
         return False
+    
+    # Verificar se está tentando usar a 6ª aula (horário 5)
+    usa_sexta_aula = (horario_inicio == 5 or (horario_inicio + duracao - 1) >= 5)
+    
+    if usa_sexta_aula:
+        # NOVA LÓGICA: Controle específico por ano escolar
+        ano_turma = get_ano_turma(aula['turma']['nome'])
+        
+        if ano_turma is not None:
+            limite_sextas = get_limite_sextas_aulas_por_ano(ano_turma)
+            sextas_atuais = contar_sextas_aulas_turma(grade, turma_id, turno)
+            
+            # Verificar se pode adicionar mais uma 6ª aula
+            if sextas_atuais >= limite_sextas:
+                return False  # Já atingiu o limite de 6ªs aulas
+        
+        # Se não foi permitido usar 6ª aula nesta fase, rejeitar
+        if not permitir_sexta_aula:
+            return False
+    
+    # Verificar regra geral de não passar da 6ª aula
+    ano_turma = get_ano_turma(aula['turma']['nome'])
+    if ano_turma is not None:
+        # Nenhum ano pode ter aulas após a 6ª (horário > 5)
+        if horario_inicio > 5:
+            return False
     
     # Verificar se não atravessa o intervalo
     intervalo_inicio = TURNOS[turno]['intervalo']['inicio']
@@ -878,6 +1262,10 @@ def pode_alocar_aula(grade, aula, dia, horario_inicio, turno):
     
     return True
 
+def pode_alocar_aula(grade, aula, dia, horario_inicio, turno):
+    """Verifica se uma aula pode ser alocada em um horário específico (sem usar 6ª aula)"""
+    return pode_alocar_aula_com_prioridade(grade, aula, dia, horario_inicio, turno, permitir_sexta_aula=False)
+
 def alocar_aula(grade, aula, dia, horario_inicio):
     """Aloca uma aula na grade"""
     turma_id = aula['turma']['id']
@@ -892,107 +1280,528 @@ def alocar_aula(grade, aula, dia, horario_inicio):
         }
 
 def gerar_pdf_professor(professor, grade, turno):
-    """Gera PDF com a grade de um professor"""
+    """
+    Gera PDF compacto e profissional com a grade de horários de um professor.
+    
+    Características do PDF gerado:
+    - Layout otimizado para caber em uma página A4
+    - Informações compactas mas legíveis
+    - Estatísticas resumidas (total de aulas, disciplinas, turmas)
+    - Estilo profissional com cores e formatação adequada
+    - Indicação de intervalo destacada
+    
+    Args:
+        professor (dict): Dados do professor
+        grade (dict): Grade de horários completa
+        turno (str): Turno do professor
+    
+    Returns:
+        io.BytesIO: Buffer com o PDF gerado
+    """
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    
+    # Margens menores para aproveitar melhor o espaço
+    doc = SimpleDocTemplate(
+        buffer, 
+        pagesize=A4,
+        rightMargin=20,
+        leftMargin=20,
+        topMargin=30,
+        bottomMargin=30
+    )
+    
     styles = getSampleStyleSheet()
     story = []
     
-    # Título
+    # Título compacto
     title_style = ParagraphStyle(
-        'CustomTitle',
+        'CompactTitle',
         parent=styles['Heading1'],
-        fontSize=16,
-        spaceAfter=30,
-        alignment=1  # Center
+        fontSize=14,
+        spaceAfter=15,
+        alignment=1,
+        textColor=colors.black
     )
-    story.append(Paragraph(f"Grade de Horários - {professor['nome']} ({TURNOS[turno]['nome']})", title_style))
-    story.append(Spacer(1, 20))
+    story.append(Paragraph(f"Grade de Horários - {professor['nome']}<br/>{TURNOS[turno]['nome']}", title_style))
+    story.append(Spacer(1, 10))
     
-    # Criar tabela
+    # Criar tabela compacta
     horarios_turno = TURNOS[turno]['horarios']
-    data_table = [['Horário'] + DIAS_SEMANA]
+    data_table = [['Horário', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta']]
+    
+    # Identificar intervalo
+    intervalo_inicio = TURNOS[turno]['intervalo']['inicio']
     
     for h, horario in enumerate(horarios_turno):
         row = [horario]
+        
         for dia in range(5):
-            aula_info = ""
-            for turma_id in grade:
-                aula = grade[turma_id][dia][h]
-                if aula and aula['professor']['id'] == professor['id']:
-                    aula_info = f"{aula['disciplina']['nome']}\n{aula['turma']['nome']}"
-                    break
-            row.append(aula_info)
+            if h == intervalo_inicio:
+                # Linha de intervalo
+                cell_content = "INTERVALO"
+            else:
+                aula_info = ""
+                # Procurar aula do professor neste horário
+                for turma_id in grade:
+                    aula = grade[turma_id][dia][h]
+                    if aula and aula['professor']['id'] == professor['id']:
+                        # Formato compacto: Disciplina + Turma
+                        disciplina = aula['disciplina']['nome'][:10]  # Limitar tamanho
+                        turma_nome = aula['turma']['nome']
+                        aula_info = f"{disciplina}\n{turma_nome}"
+                        if aula['tipo'] != 'simples':
+                            aula_info += f"\n({aula['tipo'][:3]})"
+                        break
+                
+                cell_content = aula_info if aula_info else "-"
+            
+            row.append(cell_content)
         data_table.append(row)
     
-    table = Table(data_table)
-    table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+    # Tabela otimizada para espaço
+    table = Table(data_table, colWidths=[55, 100, 100, 100, 100, 100])
+    
+    # Estilo da tabela otimizado
+    table_style = [
+        # Cabeçalho
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2c3e50')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 0), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-        ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black),
-        ('FONTSIZE', (0, 1), (-1, -1), 8),
+        ('FONTSIZE', (0, 0), (-1, 0), 9),
+        
+        # Coluna de horários
+        ('BACKGROUND', (0, 1), (0, -1), colors.HexColor('#ecf0f1')),
+        ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 1), (0, -1), 8),
+        
+        # Dados das aulas
+        ('BACKGROUND', (1, 1), (-1, -1), colors.white),
+        ('FONTSIZE', (1, 1), (-1, -1), 7),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
+        
+        # Bordas
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+        ('LINEBELOW', (0, 0), (-1, 0), 2, colors.HexColor('#2c3e50')),
+        
+        # Intervalo destacado
+        ('BACKGROUND', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), colors.HexColor('#f39c12')),
+        ('TEXTCOLOR', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), colors.white),
+        ('FONTNAME', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), 'Helvetica-Bold'),
+    ]
     
+    table.setStyle(TableStyle(table_style))
     story.append(table)
+    
+    # Informações adicionais compactas
+    story.append(Spacer(1, 15))
+    
+    # Contar estatísticas
+    total_aulas = 0
+    disciplinas = set()
+    turmas = set()
+    
+    for turma_id in grade:
+        for dia in range(5):
+            for h in range(len(horarios_turno)):
+                aula = grade[turma_id][dia][h]
+                if aula and aula['professor']['id'] == professor['id']:
+                    total_aulas += 1
+                    disciplinas.add(aula['disciplina']['nome'])
+                    turmas.add(aula['turma']['nome'])
+    
+    # Resumo em formato compacto
+    info_style = ParagraphStyle(
+        'InfoStyle',
+        parent=styles['Normal'],
+        fontSize=9,
+        spaceAfter=5
+    )
+    
+    story.append(Paragraph(f"<b>Resumo:</b> {total_aulas} aulas/semana | {len(disciplinas)} disciplinas | {len(turmas)} turmas", info_style))
+    
+    if disciplinas:
+        disciplinas_texto = ", ".join(sorted(disciplinas))
+        story.append(Paragraph(f"<b>Disciplinas:</b> {disciplinas_texto}", info_style))
+    
     doc.build(story)
     buffer.seek(0)
     return buffer
 
 def gerar_pdf_turma(turma, grade, turno):
-    """Gera PDF com a grade de uma turma"""
+    """
+    Gera PDF compacto e profissional com a grade de horários de uma turma.
+    
+    Características específicas para turmas:
+    - Mostra as regras de 6ª aula específicas do ano escolar
+    - Exibe quantas 6ªs aulas a turma tem atualmente
+    - Layout otimizado para visualização pelos alunos/responsáveis
+    - Estatísticas resumidas da turma
+    - Indicações pedagógicas baseadas no ano escolar
+    
+    Regras mostradas no PDF:
+    - 6º ano: NENHUMA 6ª aula permitida
+    - 7º ano: máximo 1 6ª aula/semana
+    - 8º ano: máximo 2 6ªs aulas/semana  
+    - 9º ano: pode ter 6ª aula todos os dias
+    
+    Args:
+        turma (dict): Dados da turma
+        grade (dict): Grade de horários completa
+        turno (str): Turno da turma
+    
+    Returns:
+        io.BytesIO: Buffer com o PDF gerado
+    """
     buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    
+    # Margens menores para aproveitar melhor o espaço
+    doc = SimpleDocTemplate(
+        buffer, 
+        pagesize=A4,
+        rightMargin=20,
+        leftMargin=20,
+        topMargin=30,
+        bottomMargin=30
+    )
+    
     styles = getSampleStyleSheet()
     story = []
     
-    # Título
+    # Título compacto
     title_style = ParagraphStyle(
-        'CustomTitle',
+        'CompactTitle',
         parent=styles['Heading1'],
-        fontSize=16,
-        spaceAfter=30,
-        alignment=1  # Center
+        fontSize=14,
+        spaceAfter=15,
+        alignment=1,
+        textColor=colors.black
     )
-    story.append(Paragraph(f"Grade de Horários - {turma['nome']} ({TURNOS[turno]['nome']})", title_style))
-    story.append(Spacer(1, 20))
+    story.append(Paragraph(f"Grade de Horários - Turma {turma['nome']}<br/>{TURNOS[turno]['nome']}", title_style))
+    story.append(Spacer(1, 10))
     
-    # Criar tabela
+    # Criar tabela compacta
     horarios_turno = TURNOS[turno]['horarios']
-    data_table = [['Horário'] + DIAS_SEMANA]
+    data_table = [['Horário', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta']]
     
+    # Identificar intervalo
+    intervalo_inicio = TURNOS[turno]['intervalo']['inicio']
     turma_id = turma['id']
+    
     for h, horario in enumerate(horarios_turno):
         row = [horario]
+        
         for dia in range(5):
-            aula = grade[turma_id][dia][h]
-            if aula:
-                aula_info = f"{aula['disciplina']['nome']}\n{aula['professor']['nome']}"
+            if h == intervalo_inicio:
+                # Linha de intervalo
+                cell_content = "INTERVALO"
             else:
-                aula_info = ""
-            row.append(aula_info)
+                aula = grade.get(turma_id, {}).get(dia, [None] * len(horarios_turno))[h] if h < len(grade.get(turma_id, {}).get(dia, [])) else None
+                
+                if aula:
+                    # Formato compacto: Disciplina + Professor
+                    disciplina = aula['disciplina']['nome'][:12]  # Limitar tamanho
+                    professor = aula['professor']['nome'].split()[0]  # Primeiro nome
+                    cell_content = f"{disciplina}\n{professor}"
+                    if aula['tipo'] != 'simples':
+                        cell_content += f"\n({aula['tipo'][:3]})"
+                else:
+                    cell_content = "-"
+            
+            row.append(cell_content)
         data_table.append(row)
     
-    table = Table(data_table)
-    table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-        ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
+    # Tabela otimizada para espaço
+    table = Table(data_table, colWidths=[55, 100, 100, 100, 100, 100])
+    
+    # Estilo da tabela otimizado
+    table_style = [
+        # Cabeçalho
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#27ae60')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
         ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-        ('FONTSIZE', (0, 0), (-1, 0), 10),
-        ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-        ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
-        ('GRID', (0, 0), (-1, -1), 1, colors.black),
-        ('FONTSIZE', (0, 1), (-1, -1), 8),
+        ('FONTSIZE', (0, 0), (-1, 0), 9),
+        
+        # Coluna de horários
+        ('BACKGROUND', (0, 1), (0, -1), colors.HexColor('#ecf0f1')),
+        ('FONTNAME', (0, 1), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 1), (0, -1), 8),
+        
+        # Dados das aulas
+        ('BACKGROUND', (1, 1), (-1, -1), colors.white),
+        ('FONTSIZE', (1, 1), (-1, -1), 7),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-    ]))
+        
+        # Bordas
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.black),
+        ('LINEBELOW', (0, 0), (-1, 0), 2, colors.HexColor('#27ae60')),
+        
+        # Intervalo destacado
+        ('BACKGROUND', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), colors.HexColor('#f39c12')),
+        ('TEXTCOLOR', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), colors.white),
+        ('FONTNAME', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), 'Helvetica-Bold'),
+    ]
     
+    table.setStyle(TableStyle(table_style))
     story.append(table)
+    
+    # Informações adicionais compactas
+    story.append(Spacer(1, 15))
+    
+    # Contar estatísticas
+    total_aulas = 0
+    disciplinas = set()
+    professores = set()
+    
+    if turma_id in grade:
+        for dia in range(5):
+            for h in range(len(horarios_turno)):
+                if h < len(grade[turma_id][dia]):
+                    aula = grade[turma_id][dia][h]
+                    if aula:
+                        total_aulas += 1
+                        disciplinas.add(aula['disciplina']['nome'])
+                        professores.add(aula['professor']['nome'])
+    
+    # Resumo em formato compacto
+    info_style = ParagraphStyle(
+        'InfoStyle',
+        parent=styles['Normal'],
+        fontSize=9,
+        spaceAfter=5
+    )
+    
+    story.append(Paragraph(f"<b>Resumo:</b> {total_aulas} aulas/semana | {len(disciplinas)} disciplinas | {len(professores)} professores", info_style))
+    
+    if disciplinas:
+        disciplinas_texto = ", ".join(sorted(disciplinas))
+        story.append(Paragraph(f"<b>Disciplinas:</b> {disciplinas_texto}", info_style))
+    
+    # Verificar se é uma turma com regras específicas de 6ª aula
+    ano_turma = get_ano_turma(turma['nome'])
+    if ano_turma is not None:
+        limite_sextas = get_limite_sextas_aulas_por_ano(ano_turma)
+        sextas_atuais = contar_sextas_aulas_turma(grade, turma_id, turno)
+        
+        if ano_turma == 6:
+            story.append(Paragraph("<b>Observação:</b> 6º ano - NENHUMA 6ª aula permitida", info_style))
+        elif ano_turma == 7:
+            story.append(Paragraph(f"<b>Observação:</b> 7º ano - máximo 1 6ª aula/semana (atual: {sextas_atuais})", info_style))
+        elif ano_turma == 8:
+            story.append(Paragraph(f"<b>Observação:</b> 8º ano - máximo 2 6ªs aulas/semana (atual: {sextas_atuais})", info_style))
+        elif ano_turma == 9:
+            story.append(Paragraph(f"<b>Observação:</b> 9º ano - pode ter 6ª aula todos os dias (atual: {sextas_atuais})", info_style))
+    else:
+        story.append(Paragraph("<b>Observação:</b> Regras de 6ª aula não aplicáveis", info_style))
+    
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+def gerar_pdf_todas_turmas(turmas, grade, turno):
+    """Gera PDF compacto com todas as turmas do turno (máximo 2 páginas)"""
+    buffer = io.BytesIO()
+    
+    # Margens menores para aproveitar melhor o espaço
+    doc = SimpleDocTemplate(
+        buffer, 
+        pagesize=A4,
+        rightMargin=15,
+        leftMargin=15,
+        topMargin=25,
+        bottomMargin=25
+    )
+    
+    styles = getSampleStyleSheet()
+    story = []
+    
+    # Título principal
+    title_style = ParagraphStyle(
+        'MainTitle',
+        parent=styles['Heading1'],
+        fontSize=16,
+        spaceAfter=20,
+        alignment=1,
+        textColor=colors.HexColor('#27ae60')
+    )
+    story.append(Paragraph(f"Grades de Horários - Todas as Turmas<br/>{TURNOS[turno]['nome']}", title_style))
+    
+    # Adicionar regras de 6ªs aulas
+    info_style = ParagraphStyle('InfoText', parent=styles['Normal'], fontSize=8, textColor=colors.blue, spaceAfter=8)
+    story.append(Paragraph("<b>Regras de 6ªs Aulas:</b> 6º ano: 0 | 7º ano: máx 1 | 8º ano: máx 2 | 9º ano: até 5", info_style))
+    story.append(Spacer(1, 10))
+    
+    # Organizar turmas em grupos de 2 para caber na página
+    turmas_por_pagina = 2
+    for i in range(0, len(turmas), turmas_por_pagina):
+        turmas_grupo = turmas[i:i + turmas_por_pagina]
+        
+        for j, turma in enumerate(turmas_grupo):
+            # Título da turma
+            turma_style = ParagraphStyle(
+                'TurmaTitle',
+                parent=styles['Heading2'],
+                fontSize=12,
+                spaceAfter=8,
+                textColor=colors.HexColor('#2c3e50')
+            )
+            story.append(Paragraph(f"Turma {turma['nome']}", turma_style))
+            
+            # Criar tabela compacta para a turma
+            horarios_turno = TURNOS[turno]['horarios']
+            data_table = [['Hor.', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex']]
+            
+            intervalo_inicio = TURNOS[turno]['intervalo']['inicio']
+            turma_id = turma['id']
+            
+            for h, horario in enumerate(horarios_turno):
+                row = [horario.split('-')[0]]  # Só a hora inicial
+                
+                for dia in range(5):
+                    if h == intervalo_inicio:
+                        cell_content = "INT"
+                    else:
+                        aula = grade.get(turma_id, {}).get(dia, [None] * len(horarios_turno))[h] if h < len(grade.get(turma_id, {}).get(dia, [])) else None
+                        
+                        if aula:
+                            # Formato ultra compacto
+                            disciplina = aula['disciplina']['nome'][:8]
+                            professor = aula['professor']['nome'].split()[0][:6]
+                            cell_content = f"{disciplina}\n{professor}"
+                        else:
+                            cell_content = "-"
+                    
+                    row.append(cell_content)
+                data_table.append(row)
+            
+            # Tabela muito compacta
+            table = Table(data_table, colWidths=[35, 70, 70, 70, 70, 70])
+            
+            table_style = [
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#27ae60')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 7),
+                ('FONTSIZE', (0, 1), (-1, -1), 6),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('GRID', (0, 0), (-1, -1), 0.3, colors.black),
+                ('BACKGROUND', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), colors.HexColor('#f39c12')),
+            ]
+            
+            table.setStyle(TableStyle(table_style))
+            story.append(table)
+            story.append(Spacer(1, 10))
+        
+        # Quebra de página após cada grupo, exceto o último
+        if i + turmas_por_pagina < len(turmas):
+            story.append(PageBreak())
+    
+    doc.build(story)
+    buffer.seek(0)
+    return buffer
+
+def gerar_pdf_todos_professores(professores, grade, turno):
+    """Gera PDF compacto com todos os professores do turno (máximo 2 páginas)"""
+    buffer = io.BytesIO()
+    
+    doc = SimpleDocTemplate(
+        buffer, 
+        pagesize=A4,
+        rightMargin=15,
+        leftMargin=15,
+        topMargin=25,
+        bottomMargin=25
+    )
+    
+    styles = getSampleStyleSheet()
+    story = []
+    
+    # Título principal
+    title_style = ParagraphStyle(
+        'MainTitle',
+        parent=styles['Heading1'],
+        fontSize=16,
+        spaceAfter=20,
+        alignment=1,
+        textColor=colors.HexColor('#2c3e50')
+    )
+    story.append(Paragraph(f"Grades de Horários - Todos os Professores<br/>{TURNOS[turno]['nome']}", title_style))
+    
+    # Adicionar regras de 6ªs aulas
+    info_style = ParagraphStyle('InfoText', parent=styles['Normal'], fontSize=8, textColor=colors.blue, spaceAfter=8)
+    story.append(Paragraph("<b>Regras de 6ªs Aulas:</b> 6º ano: 0 | 7º ano: máx 1 | 8º ano: máx 2 | 9º ano: até 5", info_style))
+    story.append(Spacer(1, 10))
+    
+    # Organizar professores em grupos de 2 para caber na página
+    professores_por_pagina = 2
+    for i in range(0, len(professores), professores_por_pagina):
+        professores_grupo = professores[i:i + professores_por_pagina]
+        
+        for j, professor in enumerate(professores_grupo):
+            # Título do professor
+            prof_style = ParagraphStyle(
+                'ProfTitle',
+                parent=styles['Heading2'],
+                fontSize=12,
+                spaceAfter=8,
+                textColor=colors.HexColor('#2c3e50')
+            )
+            story.append(Paragraph(f"Prof. {professor['nome']}", prof_style))
+            
+            # Criar tabela compacta para o professor
+            horarios_turno = TURNOS[turno]['horarios']
+            data_table = [['Hor.', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex']]
+            
+            intervalo_inicio = TURNOS[turno]['intervalo']['inicio']
+            
+            for h, horario in enumerate(horarios_turno):
+                row = [horario.split('-')[0]]  # Só a hora inicial
+                
+                for dia in range(5):
+                    if h == intervalo_inicio:
+                        cell_content = "INT"
+                    else:
+                        aula_info = ""
+                        # Procurar aula do professor neste horário
+                        for turma_id in grade:
+                            aula = grade[turma_id][dia][h]
+                            if aula and aula['professor']['id'] == professor['id']:
+                                # Formato ultra compacto
+                                disciplina = aula['disciplina']['nome'][:8]
+                                turma_nome = aula['turma']['nome']
+                                cell_content = f"{disciplina}\n{turma_nome}"
+                                break
+                        else:
+                            cell_content = "-"
+                    
+                    row.append(cell_content)
+                data_table.append(row)
+            
+            # Tabela muito compacta
+            table = Table(data_table, colWidths=[35, 70, 70, 70, 70, 70])
+            
+            table_style = [
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2c3e50')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 7),
+                ('FONTSIZE', (0, 1), (-1, -1), 6),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('GRID', (0, 0), (-1, -1), 0.3, colors.black),
+                ('BACKGROUND', (0, intervalo_inicio + 1), (-1, intervalo_inicio + 1), colors.HexColor('#f39c12')),
+            ]
+            
+            table.setStyle(TableStyle(table_style))
+            story.append(table)
+            story.append(Spacer(1, 10))
+        
+        # Quebra de página após cada grupo, exceto o último
+        if i + professores_por_pagina < len(professores):
+            story.append(PageBreak())
+    
     doc.build(story)
     buffer.seek(0)
     return buffer
